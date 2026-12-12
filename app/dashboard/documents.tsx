@@ -48,7 +48,7 @@ type DocumentItem = {
   fileUrl: string
 }
 
-const documents: DocumentItem[] = [
+const demoDocuments: DocumentItem[] = [
   {
     id: "DOC-001",
     document: "Rohan Verma Investigation Report",
@@ -125,11 +125,52 @@ const documents: DocumentItem[] = [
 
 export function Documents() {
   const [search, setSearch] = React.useState("")
+  const [documents, setDocuments] = React.useState<DocumentItem[]>(demoDocuments)
+  const [loadError, setLoadError] = React.useState("")
   const [sortOrder, setSortOrder] = React.useState<
     "oldest" | "newest"
   >("newest")
 
   const { translations } = useLanguage()
+
+  React.useEffect(() => {
+    let active = true
+
+    fetch("/api/documents")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Unable to load documents")
+        return response.json()
+      })
+      .then((payload: { data: Array<{ id: string; title: string; fileName: string; mimeType: string | null; caseId: string; createdAt: string; storageUrl: string | null }> }) => {
+        if (!active) return
+
+        setDocuments(payload.data.map((item) => ({
+          id: item.id,
+          document: item.title,
+          type: item.mimeType?.includes("pdf")
+            ? "PDF"
+            : item.mimeType?.includes("spreadsheet") || item.mimeType?.includes("sheet")
+              ? "Spreadsheet"
+              : item.mimeType?.includes("word")
+                ? "Word"
+                : item.mimeType?.startsWith("image/")
+                  ? "Image"
+                  : "Text",
+          caseId: item.caseId,
+          entities: 0,
+          createdAt: item.createdAt.slice(0, 10),
+          fileUrl: item.storageUrl ?? `/api/documents/${item.id}`,
+        })))
+        setLoadError("")
+      })
+      .catch((error: Error) => {
+        if (active) setLoadError(error.message)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   const filteredDocuments = React.useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -152,7 +193,7 @@ export function Documents() {
         ? dateA - dateB
         : dateB - dateA
     })
-  }, [search, sortOrder])
+  }, [search, sortOrder, documents])
 
   function handleDownload(document: DocumentItem) {
     const link = window.document.createElement("a")
@@ -183,6 +224,11 @@ export function Documents() {
                   : translations.documents}{" "}
                 {translations.casesFound}
               </p>
+              {loadError ? (
+                <p className="mt-1 text-xs text-amber-600">
+                  {loadError}. Showing local demo data.
+                </p>
+              ) : null}
             </div>
 
             <div className="flex flex-col gap-2 sm:flex-row">

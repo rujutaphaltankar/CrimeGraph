@@ -34,6 +34,9 @@ type EntityType =
   | "Vehicle"
   | "Location"
   | "Phone"
+  | "Phone Number"
+  | "Email"
+  | "IP Address"
   | "Account"
 
 type EntityItem = {
@@ -46,7 +49,7 @@ type EntityItem = {
   createdAt: string
 }
 
-const entities: EntityItem[] = [
+const demoEntities: EntityItem[] = [
   {
     id: "ENT-001",
     entity: "Rohan Verma",
@@ -159,10 +162,39 @@ const entities: EntityItem[] = [
 
 export function Entities() {
   const [search, setSearch] = React.useState("")
+  const [entities, setEntities] = React.useState<EntityItem[]>(demoEntities)
+  const [loadError, setLoadError] = React.useState("")
   const [sortOrder, setSortOrder] = React.useState<
     "oldest" | "newest"
   >("newest")
   const { translations } = useLanguage()
+
+  React.useEffect(() => {
+    let active = true
+
+    fetch("/api/entities")
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error("Unable to load entities")
+        }
+        return response.json()
+      })
+      .then((payload: { data: EntityItem[] }) => {
+        if (active) {
+          setEntities(payload.data)
+          setLoadError("")
+        }
+      })
+      .catch((error: Error) => {
+        if (active) {
+          setLoadError(error.message)
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   const filteredEntities = React.useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -185,7 +217,7 @@ export function Entities() {
         ? dateA - dateB
         : dateB - dateA
     })
-  }, [search, sortOrder])
+  }, [search, sortOrder, entities])
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-6 overflow-hidden p-4 lg:p-6">
@@ -204,6 +236,11 @@ export function Entities() {
                   : translations.entitiesCount}{" "}
                 {translations.casesFound}
               </p>
+              {loadError ? (
+                <p className="mt-1 text-xs text-amber-600">
+                  {loadError}. Showing local demo data.
+                </p>
+              ) : null}
             </div>
 
             <div className="flex flex-col gap-2 sm:flex-row">

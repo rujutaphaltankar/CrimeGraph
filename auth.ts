@@ -34,7 +34,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           where: { email },
         })
 
-        if (!user) {
+        if (!user || !user.active) {
           return null
         }
 

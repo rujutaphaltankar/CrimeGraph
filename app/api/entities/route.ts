@@ -1,12 +1,20 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
-import {
-  createEntity,
-  createEntitySchema,
-  entityTypeSchema,
-  listEntities,
-} from "@/lib/server/entities"
+import { auth } from "@/auth"
+import { prisma } from "@/lib/prisma"
+import { assertCaseAccess, canManageCase, getSessionContext } from "@/lib/server/access"
+
+const entityTypeSchema = z.enum([
+  "Person",
+  "Organization",
+  "Phone Number",
+  "Email",
+  "Location",
+  "Vehicle",
+  "IP Address",
+  "Account",
+])
 
 const querySchema = z.object({
   search: z.string().optional(),
@@ -14,7 +22,18 @@ const querySchema = z.object({
   caseId: z.string().optional(),
 })
 
-export function GET(request: NextRequest) {
+const createEntitySchema = z.object({
+  entity: z.string().trim().min(1).max(200),
+  type: entityTypeSchema,
+  caseId: z.string().trim().min(1).max(100),
+})
+
+export async function GET(request: NextRequest) {
+  const session = await auth()
+  if (!session?.user) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 })
+  }
+
   const query = querySchema.safeParse({
     search: request.nextUrl.searchParams.get("search") ?? undefined,
     type: request.nextUrl.searchParams.get("type") ?? undefined,
@@ -28,10 +47,58 @@ export function GET(request: NextRequest) {
     )
   }
 
-  return NextResponse.json({ data: listEntities(query.data) })
+  const context = await getSessionContext()
+  if (!context) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 })
+  }
+
+  const stationFilter =
+    context.role === "SYSTEM_ADMIN" || !context.stationId
+      ? undefined
+      : context.stationId
+
+  const entities = await prisma.entity.findMany({
+    where: {
+      ...(query.data.caseId ? { caseId: query.data.caseId } : {}),
+      ...(query.data.type ? { type: query.data.type } : {}),
+      ...(query.data.search
+        ? {
+            OR: [
+              { name: { contains: query.data.search } },
+              { id: { contains: query.data.search } },
+            ],
+          }
+        : {}),
+      ...(stationFilter ? { case: { stationId: stationFilter } } : {}),
+    },
+    include: { case: { select: { id: true, firNumber: true } } },
+    orderBy: { createdAt: "desc" },
+  })
+
+  return NextResponse.json({
+    data: entities.map((entity) => ({
+      id: entity.id,
+      entity: entity.name,
+      type: entity.type,
+      directLinks: entity.directLinks,
+      indirectLinks: entity.indirectLinks,
+      caseId: entity.caseId,
+      firNumber: entity.case.firNumber,
+      createdAt: entity.createdAt,
+      updatedAt: entity.updatedAt,
+    })),
+  })
 }
 
 export async function POST(request: NextRequest) {
+  const context = await getSessionContext()
+  if (!context) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 })
+  }
+  if (!canManageCase(context)) {
+    return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 })
+  }
+
   let body: unknown
 
   try {
@@ -49,5 +116,32 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  return NextResponse.json({ data: createEntity(input.data) }, { status: 201 })
+  const access = await assertCaseAccess(input.data.caseId, context)
+  if (!access.allowed) {
+    return NextResponse.json(
+      { error: access.reason === "not_found" ? "Case not found" : "Access denied" },
+      { status: access.reason === "not_found" ? 404 : 403 }
+    )
+  }
+
+  const entity = await prisma.entity.create({
+    data: {
+      name: input.data.entity,
+      type: input.data.type,
+      caseId: input.data.caseId,
+    },
+  })
+
+  await prisma.auditEvent.create({
+    data: {
+      action: "ENTITY_CREATED",
+      targetType: "Entity",
+      targetId: entity.id,
+      stationId: context.stationId,
+      userId: context.userId,
+      details: { caseId: input.data.caseId, type: input.data.type },
+    },
+  })
+
+  return NextResponse.json({ data: entity }, { status: 201 })
 }

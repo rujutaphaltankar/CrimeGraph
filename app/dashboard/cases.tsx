@@ -34,7 +34,7 @@ type CaseItem = {
   createdAt: string
 }
 
-const cases: CaseItem[] = [
+const demoCases: CaseItem[] = [
   {
     id: "CASE-2026-001",
     title: "Rohan Verma Investigation",
@@ -111,10 +111,53 @@ const cases: CaseItem[] = [
 
 export function Cases() {
   const [search, setSearch] = React.useState("")
+  const [cases, setCases] = React.useState<CaseItem[]>(demoCases)
+  const [loadError, setLoadError] = React.useState("")
   const [sortOrder, setSortOrder] = React.useState<"oldest" | "newest">(
     "newest"
   )
   const { translations } = useLanguage()
+
+  React.useEffect(() => {
+    let active = true
+
+    fetch("/api/cases")
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error("Unable to load cases")
+        }
+        return response.json()
+      })
+      .then((payload: { data: Array<{ id: string; title: string; totalEntities: number; totalDocuments: number; assignedTo: string | null; status: string; createdAt: string }> }) => {
+        if (!active) return
+
+        const statusMap: Record<string, CaseStatus> = {
+          open: "Active",
+          investigating: "Active",
+          pending_closure: "Pending",
+          closed: "Closed",
+          archived: "Closed",
+        }
+
+        setCases(payload.data.map((item) => ({
+          id: item.id,
+          title: item.title,
+          totalDocuments: item.totalDocuments,
+          totalEntities: item.totalEntities,
+          assignedTo: item.assignedTo ?? "Unassigned",
+          status: statusMap[item.status] ?? "Pending",
+          createdAt: item.createdAt.slice(0, 10),
+        })))
+        setLoadError("")
+      })
+      .catch((error: Error) => {
+        if (active) setLoadError(error.message)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   const filteredCases = React.useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -138,7 +181,7 @@ export function Cases() {
         ? dateA - dateB
         : dateB - dateA
     })
-  }, [search, sortOrder])
+  }, [search, sortOrder, cases])
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-6 overflow-hidden p-4 lg:p-6">
@@ -152,6 +195,11 @@ export function Cases() {
                 {filteredCases.length}{" "}
                 {filteredCases.length === 1 ? translations.case : translations.cases} {translations.casesFound}
               </p>
+              {loadError ? (
+                <p className="mt-1 text-xs text-amber-600">
+                  {loadError}. Showing local demo data.
+                </p>
+              ) : null}
             </div>
 
             <div className="flex flex-col gap-2 sm:flex-row">

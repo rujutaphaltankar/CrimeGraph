@@ -36,7 +36,7 @@ type CaseRequest = {
   requestedAt: string
 }
 
-const caseRequests: CaseRequest[] = [
+const demoCaseRequests: CaseRequest[] = [
   {
     id: "REQ-001",
     requesterName: "Arjun Mehta",
@@ -101,19 +101,66 @@ const caseRequests: CaseRequest[] = [
 
 export function CaseRequests() {
   const [requests, setRequests] =
-    React.useState<CaseRequest[]>(caseRequests)
+    React.useState<CaseRequest[]>(demoCaseRequests)
+  const [loadError, setLoadError] = React.useState("")
 
   const [showHelp, setShowHelp] = React.useState(false)
 
   const { translations } = useLanguage()
 
-  function handleAllow(id: string) {
-    setRequests((current) =>
-      current.filter((request) => request.id !== id)
-    )
+  React.useEffect(() => {
+    let active = true
+
+    fetch("/api/case-requests")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Unable to load case requests")
+        return response.json()
+      })
+      .then((payload: { data: Array<{ id: string; requester: { name: string; role: string } | null; case: { id: string; title: string; firNumber: string | null } | null; reason: string | null; status: string; requestedAt: string }> }) => {
+        if (!active) return
+
+        setRequests(payload.data
+          .filter((item) => item.status === "PENDING")
+          .map((item) => ({
+            id: item.id,
+            requesterName: item.requester?.name ?? "Unknown requester",
+            requesterRole: item.requester?.role ?? "Unknown",
+            caseId: item.case?.firNumber ?? item.case?.id ?? "Unknown case",
+            caseTitle: item.case?.title ?? "Unknown case",
+            reason: item.reason ?? "",
+            requestedAt: new Date(item.requestedAt).toLocaleString(),
+          })))
+        setLoadError("")
+      })
+      .catch((error: Error) => {
+        if (active) setLoadError(error.message)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function handleAllow(id: string) {
+    await reviewRequest(id, "APPROVED")
   }
 
-  function handleReject(id: string) {
+  async function handleReject(id: string) {
+    await reviewRequest(id, "REJECTED")
+  }
+
+  async function reviewRequest(id: string, status: "APPROVED" | "REJECTED") {
+    const response = await fetch("/api/case-requests", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, status }),
+    })
+
+    if (!response.ok) {
+      setLoadError("Unable to review case request")
+      return
+    }
+
     setRequests((current) =>
       current.filter((request) => request.id !== id)
     )
@@ -121,6 +168,12 @@ export function CaseRequests() {
 
   return (
     <section className="flex flex-col gap-6">
+      {loadError ? (
+        <p className="mx-4 text-xs text-amber-600 lg:mx-6">
+          {loadError}. Showing local demo data.
+        </p>
+      ) : null}
+
       {/* Request cards */}
       <div className="grid gap-4 px-4 sm:grid-cols-2 lg:grid-cols-3 lg:px-6">
         {requests.map((request) => (
