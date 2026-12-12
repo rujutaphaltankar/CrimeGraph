@@ -93,18 +93,58 @@ The existing `vercel.json` already identifies the project as a Next.js applicati
 
 ## 6. Decide the Production Requirements
 
-Before implementing the backend, document these decisions:
+Phase 1 establishes the following default product requirements. These may be
+restricted further after legal and operational review.
 
-- Who can sign in: SHO, investigator, station administrator, or system administrator
-- Which users can view, create, edit, approve, and delete cases
-- Which fields are required for a case, person, organization, document, and relationship
-- Which document formats are accepted and the maximum file size
-- Whether graph relationships are manually entered, extracted from documents, or both
-- Which AI provider and model may process case information
-- Data retention, export, deletion, and audit requirements
-- The jurisdiction, privacy rules, and operational policies that apply
+### Roles
 
-Do not put real personally identifiable information into the current demo data or public deployment.
+| Role | Allowed scope |
+| --- | --- |
+| SHO | View and manage cases, documents, entities, and requests for the assigned station |
+| INVESTIGATOR | Work on assigned cases and create or update approved case evidence |
+| STATION_ADMIN | Manage station users and configure station-level access |
+| SYSTEM_ADMIN | System-wide administration, user management, and audit review |
+
+Investigators do not receive station-wide write access by default. Station
+administrators and system administrators require explicit server-side
+authorization rather than UI-only restrictions.
+
+### Case and evidence requirements
+
+- A case requires a title and station.
+- Case status values are `open`, `investigating`, `pending_closure`, `closed`,
+  and `archived`.
+- Priority values are `normal`, `high`, and `critical`.
+- An FIR number is optional for draft cases and must be unique when supplied.
+- An entity requires a name, entity type, and case.
+- A relationship requires a case, source entity, target entity, and relationship
+  type. It may include description, confidence, date, and evidence document.
+- Relationships may be entered manually or extracted from documents after
+  human review.
+- User-facing document IDs, filenames, and case IDs must not expose storage keys.
+
+### Files and AI
+
+- Accepted document types for the first controlled release: PDF, JPG, PNG,
+  DOCX, TXT, XLSX, and CSV.
+- Initial maximum file size: 25 MB.
+- Files remain private and require short-lived signed URLs.
+- Uploaded, processing, completed, failed, and deleted states are persisted.
+- AI output is advisory. Operational decisions require human review.
+- AI providers may receive only authorized case context and must not receive
+  secrets, credentials, or cross-station data.
+- Prompts, answers, citations, and provider metadata are retained according to
+  the approved retention policy.
+
+### Audit, retention, and access
+
+- Authentication, case access, edits, exports, approvals, rejections, and
+  deletions are audit events.
+- Cross-station case access expires and can be revoked.
+- Deletions of evidentiary records use retention-aware archiving where required.
+- Data retention, export, deletion, and restoration policies require
+  jurisdiction-specific operational approval.
+- Sample and demo data must not contain real personally identifiable information.
 
 ## 7. Add the Backend Foundation
 

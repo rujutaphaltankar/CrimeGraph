@@ -14,6 +14,35 @@ enum Role {
   SYSTEM_ADMIN
 }
 
+enum CaseRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REVOKED
+  EXPIRED
+}
+
+enum DocumentProcessingStatus {
+  UPLOADED
+  PROCESSING
+  COMPLETED
+  FAILED
+  DELETED
+}
+
+enum RelationshipType {
+  ASSOCIATED_WITH
+  KNOWS
+  WORKS_FOR
+  OWNS
+  TRANSFERRED_TO
+  COMMUNICATED_WITH
+  TRAVELLED_TO
+  WITNESSED
+  MENTIONED_IN
+  OTHER
+}
+
 model Station {
   id        String   @id @default(cuid())
   name      String
@@ -25,18 +54,25 @@ model Station {
 }
 
 model User {
-  id           String       @id @default(cuid())
-  name         String
-  email        String       @unique
-  passwordHash String
-  role         Role         @default(SHO)
-  stationId    String?
-  station      Station?     @relation(fields: [stationId], references: [id])
-  accounts     Account[]
-  sessions     Session[]
-  auditEvents  AuditEvent[]
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  id                   String           @id @default(cuid())
+  name                 String
+  email                String           @unique
+  passwordHash         String
+  role                 Role             @default(SHO)
+  active               Boolean          @default(true)
+  stationId            String?
+  station              Station?         @relation(fields: [stationId], references: [id])
+  accounts             Account[]
+  sessions             Session[]
+  auditEvents          AuditEvent[]
+  assignedCases        Case[]           @relation("AssignedCaseOfficer")
+  createdRelationships Relationship[]   @relation("RelationshipCreator")
+  requestedCaseAccess  CaseRequest[]    @relation("CaseRequestRequester")
+  reviewedCaseRequests CaseRequest[]    @relation("CaseRequestReviewer")
+  aiConversations      AIConversation[]
+  aiMessages           AIMessage[]
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
 }
 
 model Account {
@@ -74,57 +110,159 @@ model VerificationToken {
 }
 
 model Case {
-  id           String       @id @default(cuid())
-  title        String
-  status       String       @default("open")
-  stationId    String
-  station      Station      @relation(fields: [stationId], references: [id])
-  entities     Entity[]
-  documents    Document[]
-  caseRequests CaseRequest[]
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  id              String           @id @default(cuid())
+  firNumber       String?          @unique
+  title           String
+  description     String?
+  category        String?
+  status          String           @default("open")
+  priority        String           @default("normal")
+  stationId       String
+  station         Station          @relation(fields: [stationId], references: [id])
+  assignedToId    String?
+  assignedTo      User?            @relation("AssignedCaseOfficer", fields: [assignedToId], references: [id])
+  entities        Entity[]
+  documents       Document[]
+  relationships   Relationship[]
+  caseRequests    CaseRequest[]
+  aiConversations AIConversation[]
+  openedAt        DateTime         @default(now())
+  closedAt        DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 }
 
 model Entity {
-  id            String   @id @default(cuid())
-  name          String
-  type          String
-  directLinks   Int      @default(0)
-  indirectLinks Int      @default(0)
-  caseId        String
-  case          Case     @relation(fields: [caseId], references: [id], onDelete: Cascade)
-  createdAt     DateTime @default(now())
+  id                  String         @id @default(cuid())
+  name                String
+  type                String
+  designation         String?
+  directLinks         Int            @default(0)
+  indirectLinks       Int            @default(0)
+  confidence          Float?
+  metadata            Json?
+  caseId              String
+  case                Case           @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  sourceRelationships Relationship[] @relation("RelationshipSource")
+  targetRelationships Relationship[] @relation("RelationshipTarget")
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+}
+
+model Relationship {
+  id                 String           @id @default(cuid())
+  caseId             String
+  case               Case             @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  sourceEntityId     String
+  sourceEntity       Entity           @relation("RelationshipSource", fields: [sourceEntityId], references: [id], onDelete: Cascade)
+  targetEntityId     String
+  targetEntity       Entity           @relation("RelationshipTarget", fields: [targetEntityId], references: [id], onDelete: Cascade)
+  type               RelationshipType @default(ASSOCIATED_WITH)
+  description        String?
+  confidence         Float            @default(1)
+  occurredAt         DateTime?
+  evidenceDocumentId String?
+  evidenceDocument   Document?        @relation(fields: [evidenceDocumentId], references: [id], onDelete: SetNull)
+  createdById        String?
+  createdBy          User?            @relation("RelationshipCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@unique([caseId, sourceEntityId, targetEntityId, type])
+  @@index([caseId])
+  @@index([sourceEntityId])
+  @@index([targetEntityId])
 }
 
 model Document {
-  id         String   @id @default(cuid())
-  title      String
-  fileName   String
-  status     String   @default("uploaded")
-  storageUrl String?
-  caseId     String
-  case       Case     @relation(fields: [caseId], references: [id], onDelete: Cascade)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id              String                   @id @default(cuid())
+  title           String
+  fileName        String
+  originalName    String?
+  mimeType        String?
+  fileSize        Int?
+  sha256          String?                  @unique
+  storageKey      String?
+  storageUrl      String?
+  status          DocumentProcessingStatus @default(UPLOADED)
+  processingError String?
+  extractedText   String?
+  caseId          String
+  case            Case                     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  relationships   Relationship[]
+  aiMessages      AIMessage[]
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
 }
 
 model CaseRequest {
-  id          String   @id @default(cuid())
+  id          String            @id @default(cuid())
   title       String
-  status      String   @default("pending")
+  status      CaseRequestStatus @default(PENDING)
   description String?
+  reason      String?
+  requesterId String?
+  requester   User?             @relation("CaseRequestRequester", fields: [requesterId], references: [id], onDelete: SetNull)
+  reviewerId  String?
+  reviewer    User?             @relation("CaseRequestReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  reviewNote  String?
   caseId      String?
-  case        Case?    @relation(fields: [caseId], references: [id])
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  case        Case?             @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  requestedAt DateTime          @default(now())
+  reviewedAt  DateTime?
+  expiresAt   DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
 }
 
 model AuditEvent {
-  id        String   @id @default(cuid())
-  action    String
-  details   String?
-  userId    String?
-  user      User?    @relation(fields: [userId], references: [id])
-  createdAt DateTime @default(now())
+  id         String   @id @default(cuid())
+  action     String
+  details    Json?
+  targetType String?
+  targetId   String?
+  stationId  String?
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([targetType, targetId])
+  @@index([createdAt])
+}
+
+model AIConversation {
+  id        String      @id @default(cuid())
+  title     String
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  caseId    String?
+  case      Case?       @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  messages  AIMessage[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@index([userId])
+  @@index([caseId])
+}
+
+model AIMessage {
+  id               String         @id @default(cuid())
+  conversationId   String
+  conversation     AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role             String
+  content          String
+  citations        Json?
+  model            String?
+  promptTokens     Int?
+  completionTokens Int?
+  userId           String?
+  user             User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  documentId       String?
+  document         Document?      @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  createdAt        DateTime       @default(now())
+
+  @@index([conversationId])
 }
