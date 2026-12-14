@@ -14,10 +14,19 @@ export async function getSessionContext(): Promise<SessionContext | null> {
     return null
   }
 
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { id: true, role: true, stationId: true, active: true },
+  })
+
+  if (!user || !user.active) {
+    return null
+  }
+
   return {
-    userId: session.user.id,
-    role: session.user.role,
-    stationId: session.user.stationId ?? null,
+    userId: user.id,
+    role: user.role,
+    stationId: user.stationId,
   }
 }
 
@@ -29,6 +38,14 @@ export function canManageCase(context: SessionContext) {
   return (
     context.role === "SHO" ||
     context.role === "INVESTIGATOR" ||
+    context.role === "STATION_ADMIN" ||
+    context.role === "SYSTEM_ADMIN"
+  )
+}
+
+export function canCreateCase(context: SessionContext) {
+  return (
+    context.role === "SHO" ||
     context.role === "STATION_ADMIN" ||
     context.role === "SYSTEM_ADMIN"
   )
@@ -66,4 +83,30 @@ export async function assertCaseAccess(caseId: string, context: SessionContext) 
   }
 
   return { allowed: false, reason: "forbidden" as const }
+}
+
+export async function assertCaseWriteAccess(caseId: string, context: SessionContext) {
+  const readAccess = await assertCaseAccess(caseId, context)
+  if (!readAccess.allowed) {
+    return readAccess
+  }
+
+  if (context.role === "SYSTEM_ADMIN" || context.role === "STATION_ADMIN") {
+    return readAccess
+  }
+
+  if (context.role === "SHO") {
+    return readAccess.crimeCase.stationId === context.stationId
+      ? readAccess
+      : { allowed: false as const, reason: "forbidden" as const }
+  }
+
+  if (context.role === "INVESTIGATOR") {
+    return readAccess.crimeCase.stationId === context.stationId &&
+      readAccess.crimeCase.assignedToId === context.userId
+      ? readAccess
+      : { allowed: false as const, reason: "forbidden" as const }
+  }
+
+  return { allowed: false as const, reason: "forbidden" as const }
 }

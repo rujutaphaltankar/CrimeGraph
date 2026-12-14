@@ -3,7 +3,7 @@ import { z } from "zod"
 
 import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
-import { assertCaseAccess, canManageCase, getSessionContext } from "@/lib/server/access"
+import { assertCaseWriteAccess, canManageCase, getSessionContext } from "@/lib/server/access"
 
 const entityTypeSchema = z.enum([
   "Person",
@@ -116,7 +116,7 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  const access = await assertCaseAccess(input.data.caseId, context)
+  const access = await assertCaseWriteAccess(input.data.caseId, context)
   if (!access.allowed) {
     return NextResponse.json(
       { error: access.reason === "not_found" ? "Case not found" : "Access denied" },

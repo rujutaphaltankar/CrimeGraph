@@ -92,6 +92,40 @@ export function AppSidebar({
   ...props
 }: AppSidebarProps) {
   const { isMobile, setOpenMobile } = useSidebar()
+  const [sessionUser, setSessionUser] = React.useState(data.user)
+
+  React.useEffect(() => {
+    let active = true
+
+    fetch("/api/session")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Unable to load session")
+        return response.json()
+      })
+      .then((payload: {
+        data: {
+          name: string
+          email: string
+          role: string
+          station: { name: string; code: string } | null
+        }
+      }) => {
+        if (!active) return
+
+        setSessionUser({
+          name: payload.data.name,
+          email: payload.data.station
+            ? `${payload.data.role} - ${payload.data.station.name}`
+            : payload.data.role,
+          avatar: "/avatars/shadcn.jpg",
+        })
+      })
+      .catch(() => undefined)
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   function handleViewChange(view: AppView) {
     onViewChange(view)
@@ -128,7 +162,7 @@ export function AppSidebar({
       </SidebarContent>
 
       <SidebarFooter>
-        <NavUser user={data.user} />
+        <NavUser user={sessionUser} />
       </SidebarFooter>
     </Sidebar>
   )

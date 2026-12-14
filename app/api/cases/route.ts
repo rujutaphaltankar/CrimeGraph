@@ -3,7 +3,7 @@ import { z } from "zod"
 
 import { prisma } from "@/lib/prisma"
 import {
-  canManageCase,
+  canCreateCase,
   getSessionContext,
 } from "@/lib/server/access"
 
@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
   if (!context) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 })
   }
-  if (!canManageCase(context) || !context.stationId) {
+  if (!canCreateCase(context) || !context.stationId) {
     return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 })
   }
 

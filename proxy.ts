@@ -1,8 +1,9 @@
-export { auth as middleware } from "@/auth"
+export { auth as proxy } from "@/auth"
 
 export const config = {
   matcher: [
     "/dashboard/:path*",
+    "/api/session/:path*",
     "/api/entities/:path*",
     "/api/cases/:path*",
     "/api/documents/:path*",

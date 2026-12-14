@@ -4,6 +4,7 @@ import { z } from "zod"
 import { prisma } from "@/lib/prisma"
 import {
   assertCaseAccess,
+  assertCaseWriteAccess,
   canManageCase,
   getSessionContext,
 } from "@/lib/server/access"
@@ -170,7 +171,7 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  const access = await assertCaseAccess(input.data.caseId, context)
+  const access = await assertCaseWriteAccess(input.data.caseId, context)
   if (!access.allowed) {
     return NextResponse.json(
       { error: access.reason === "not_found" ? "Case not found" : "Access denied" },

@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation"
 
 export default function LoginPage() {
   const router = useRouter()
-  const [email, setEmail] = useState("admin@crimegraph.local")
-  const [password, setPassword] = useState("admin123")
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
 
@@ -85,9 +85,6 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <p className="mt-6 text-xs text-slate-400">
-          Demo credentials: admin@crimegraph.local / admin123
-        </p>
       </div>
     </main>
   )

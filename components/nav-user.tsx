@@ -20,7 +20,8 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { useLanguage } from "@/components/language-provider"
-import { CheckIcon, EllipsisVerticalIcon } from "lucide-react"
+import { CheckIcon, EllipsisVerticalIcon, LogOutIcon } from "lucide-react"
+import { signOut } from "next-auth/react"
 
 export function NavUser({
   user,
@@ -70,6 +71,15 @@ export function NavUser({
               <DropdownMenuItem onClick={() => changeLanguage("Marathi")}>
                 {translations.marathi}
                 {language === "Marathi" && <CheckIcon className="ms-auto" />}
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuGroup>
+              <DropdownMenuItem
+                onClick={() => signOut({ callbackUrl: "/login" })}
+                className="text-destructive"
+              >
+                <LogOutIcon className="size-4" />
+                Sign out
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </DropdownMenuContent>
