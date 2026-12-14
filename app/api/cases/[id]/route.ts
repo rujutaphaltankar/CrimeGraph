@@ -82,11 +82,12 @@ export async function PATCH(
   }
 
   if (input.data.assignedToId) {
+    const stationId = access.allowed ? access.crimeCase.stationId : null
     const assignee = await prisma.user.findUnique({
       where: { id: input.data.assignedToId },
       select: { stationId: true, active: true },
     })
-    if (!assignee || !assignee.active || assignee.stationId !== access.crimeCase.stationId) {
+    if (!assignee || !assignee.active || assignee.stationId !== stationId) {
       return NextResponse.json({ error: "Invalid case assignee" }, { status: 400 })
     }
   }
