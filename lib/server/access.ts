@@ -91,21 +91,24 @@ export async function assertCaseWriteAccess(caseId: string, context: SessionCont
     return readAccess
   }
   const crimeCase = readAccess.crimeCase
+  if (!crimeCase) {
+    return { allowed: false as const, reason: "not_found" as const }
+  }
 
   if (context.role === "SYSTEM_ADMIN" || context.role === "STATION_ADMIN") {
-    return readAccess
+    return { allowed: true as const, crimeCase }
   }
 
   if (context.role === "SHO") {
     return crimeCase.stationId === context.stationId
-      ? readAccess
+      ? { allowed: true as const, crimeCase }
       : { allowed: false as const, reason: "forbidden" as const }
   }
 
   if (context.role === "INVESTIGATOR") {
     return crimeCase.stationId === context.stationId &&
       crimeCase.assignedToId === context.userId
-      ? readAccess
+      ? { allowed: true as const, crimeCase }
       : { allowed: false as const, reason: "forbidden" as const }
   }
 

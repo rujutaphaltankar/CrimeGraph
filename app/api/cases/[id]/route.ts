@@ -82,7 +82,10 @@ export async function PATCH(
   }
 
   if (input.data.assignedToId) {
-    const stationId = access.allowed ? access.crimeCase.stationId : null
+    const stationId =
+      access.allowed && access.crimeCase
+        ? access.crimeCase.stationId
+        : null
     const assignee = await prisma.user.findUnique({
       where: { id: input.data.assignedToId },
       select: { stationId: true, active: true },
