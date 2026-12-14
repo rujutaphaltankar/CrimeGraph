@@ -58,6 +58,91 @@ export async function GET(request: NextRequest) {
     orderBy: { createdAt: "desc" },
   })
 
+  const sourceEntityId = request.nextUrl.searchParams.get("sourceEntityId")
+  const targetEntityId = request.nextUrl.searchParams.get("targetEntityId")
+
+  if (sourceEntityId || targetEntityId) {
+    if (!sourceEntityId || !targetEntityId) {
+      return NextResponse.json(
+        { error: "sourceEntityId and targetEntityId are required together" },
+        { status: 400 }
+      )
+    }
+
+    const entityIds = new Set(
+      relationships.flatMap((relationship) => [
+        relationship.sourceEntityId,
+        relationship.targetEntityId,
+      ])
+    )
+    if (!entityIds.has(sourceEntityId) || !entityIds.has(targetEntityId)) {
+      return NextResponse.json(
+        { error: "One or both path entities are not in this case" },
+        { status: 400 }
+      )
+    }
+
+    const adjacency = new Map<string, string[]>()
+    for (const relationship of relationships) {
+      const source = relationship.sourceEntityId
+      const target = relationship.targetEntityId
+      if (!adjacency.has(source)) adjacency.set(source, [])
+      if (!adjacency.has(target)) adjacency.set(target, [])
+      adjacency.get(source)?.push(target)
+      adjacency.get(target)?.push(source)
+    }
+
+    const mode = request.nextUrl.searchParams.get("mode") ?? "lowest"
+    let path: string[] = []
+
+    if (mode === "highest") {
+      const visited = new Set<string>()
+
+      const visit = (current: string, candidate: string[]) => {
+        if (candidate.length > 250) return
+        visited.add(current)
+        const nextCandidate = [...candidate, current]
+        if (current === targetEntityId) {
+          if (nextCandidate.length > path.length) path = nextCandidate
+          return
+        }
+
+        for (const next of adjacency.get(current) ?? []) {
+          if (!visited.has(next)) visit(next, nextCandidate)
+        }
+
+        visited.delete(current)
+      }
+
+      visit(sourceEntityId, [])
+    } else {
+      const queue: string[][] = [[sourceEntityId]]
+      const visited = new Set([sourceEntityId])
+
+      while (queue.length > 0) {
+        const candidate = queue.shift()
+        if (!candidate) break
+
+        if (candidate[candidate.length - 1] === targetEntityId) {
+          path = candidate
+          break
+        }
+
+        for (const next of adjacency.get(candidate[candidate.length - 1]) ?? []) {
+          if (!visited.has(next)) {
+            visited.add(next)
+            queue.push([...candidate, next])
+          }
+        }
+      }
+    }
+
+    return NextResponse.json({
+      data: relationships,
+      path,
+    })
+  }
+
   return NextResponse.json({ data: relationships })
 }
 

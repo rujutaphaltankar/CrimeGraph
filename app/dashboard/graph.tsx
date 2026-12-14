@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import cytoscape, {
   type Core,
   type ElementDefinition,
@@ -530,6 +530,16 @@ const typeColors: Record<
   },
 }
 
+const fallbackTypeColors = {
+  background: "#172033",
+  border: "#94a3b8",
+  foreground: "#e2e8f0",
+}
+
+function getTypeColors(type: string) {
+  return typeColors[type] ?? fallbackTypeColors
+}
+
 const graphLabels = {
   English: {
     selected: "Selected entity",
@@ -622,16 +632,143 @@ function GraphContent() {
   const [mobileGraphSidebar, setMobileGraphSidebar] =
     useState<"filters" | "selected" | null>(null)
 
-  const allCategories = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          nodeDefinitions.map(
-            (node) => node.data.type,
-          ),
-        ),
+  const [caseOptions, setCaseOptions] = useState<
+    { value: string; label: string }[]
+  >([])
+  const [caseId, setCaseId] = useState("")
+  const [graphLoading, setGraphLoading] = useState(true)
+  const [graphError, setGraphError] = useState("")
+  const [graphLoaded, setGraphLoaded] = useState(false)
+
+  useEffect(() => {
+    let active = true
+
+    fetch("/api/cases")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Unable to load cases")
+        return response.json()
+      })
+      .then((payload: {
+        data: { id: string; firNumber: string | null; title: string }[]
+      }) => {
+        if (!active) return
+
+        const options = payload.data.map((crimeCase) => ({
+          value: crimeCase.id,
+          label: crimeCase.firNumber
+            ? `${crimeCase.firNumber} - ${crimeCase.title}`
+            : crimeCase.title,
+        }))
+        setCaseOptions(options)
+        setCaseId((current) => current || options[0]?.value || "")
+      })
+      .catch((error: Error) => {
+        if (active) {
+          setGraphError(error.message)
+          setGraphLoading(false)
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!caseId) return
+
+    let active = true
+    Promise.all([
+      fetch(`/api/entities?caseId=${encodeURIComponent(caseId)}`),
+      fetch(`/api/relationships?caseId=${encodeURIComponent(caseId)}`),
+    ])
+      .then(async ([entitiesResponse, relationshipsResponse]) => {
+        if (!entitiesResponse.ok) throw new Error("Unable to load graph entities")
+        if (!relationshipsResponse.ok) throw new Error("Unable to load graph relationships")
+
+        const [entitiesPayload, relationshipsPayload] = await Promise.all([
+          entitiesResponse.json(),
+          relationshipsResponse.json(),
+        ])
+
+        return {
+          entities: entitiesPayload.data as {
+            id: string
+            entity: string
+            type: string
+            designation?: string
+            createdAt: string
+          }[],
+          relationships: relationshipsPayload.data as {
+            id: string
+            sourceEntityId: string
+            targetEntityId: string
+            type: string
+            confidence: number
+          }[],
+        }
+      })
+      .then(({ entities, relationships }) => {
+        if (!active) return
+
+        nodeDefinitions.splice(
+          0,
+          nodeDefinitions.length,
+          ...entities.map((entity, index) => ({
+            id: entity.id,
+            position: {
+              x: 120 + (index % 5) * 170,
+              y: 120 + Math.floor(index / 5) * 150,
+            },
+            data: {
+              label: entity.entity,
+              type: entity.type,
+              designation: entity.designation ?? "Case entity",
+              year: entity.createdAt
+                ? Number(entity.createdAt.slice(0, 4))
+                : 2026,
+            },
+          })),
+        )
+
+        allEdges.splice(
+          0,
+          allEdges.length,
+          ...relationships.map((relationship) => ({
+            source: relationship.sourceEntityId,
+            target: relationship.targetEntityId,
+            relation: relationship.type,
+          })),
+        )
+
+        setActiveCategories(
+          new Set(nodeDefinitions.map((node) => node.data.type)),
+        )
+        setSelectedId(null)
+        setPathIds([])
+        setSourceId("")
+        setTargetId("")
+        setGraphLoaded(true)
+        setGraphLoading(false)
+      })
+      .catch((error: Error) => {
+        if (!active) return
+        setGraphError(error.message)
+        setGraphLoading(false)
+        setGraphLoaded(true)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [caseId])
+
+  const allCategories = Array.from(
+    new Set(
+      nodeDefinitions.map(
+        (node) => node.data.type,
       ),
-    [],
+    ),
   )
 
   const selectedNode = nodeDefinitions.find(
@@ -652,7 +789,7 @@ function GraphContent() {
   useEffect(() => {
     const container = containerRef.current
 
-    if (!container) return
+    if (!container || !graphLoaded) return
 
     const elements: ElementDefinition[] = [
       ...nodeDefinitions.map((node) => ({
@@ -662,12 +799,9 @@ function GraphContent() {
           type: node.data.type,
           designation: node.data.designation,
           year: node.data.year,
-          background:
-            typeColors[node.data.type].background,
-          border:
-            typeColors[node.data.type].border,
-          foreground:
-            typeColors[node.data.type].foreground,
+          background: getTypeColors(node.data.type).background,
+          border: getTypeColors(node.data.type).border,
+          foreground: getTypeColors(node.data.type).foreground,
         },
         position: node.position,
       })),
@@ -912,7 +1046,7 @@ color: "#93c5fd",
 
       cyRef.current = null
     }
-  }, [])
+  }, [graphLoaded])
 
   /*
    * Apply filters, timeline, person-only mode,
@@ -1271,73 +1405,30 @@ color: "#93c5fd",
       .removeClass("path-flow")
   }
 
-  function findPath() {
+  async function findPath() {
     if (
       !sourceId ||
       !targetId ||
-      sourceId === targetId
+      sourceId === targetId ||
+      !caseId
     ) {
       return
     }
 
-    const adjacency = new Map<
-      string,
-      string[]
-    >()
+    try {
+      const response = await fetch(
+        `/api/relationships?caseId=${encodeURIComponent(caseId)}&sourceEntityId=${encodeURIComponent(sourceId)}&targetEntityId=${encodeURIComponent(targetId)}&mode=${pathMode}`,
+      )
+      if (!response.ok) throw new Error("Unable to find path")
 
-    allEdges.forEach(
-      ({ source, target }) => {
-        if (!adjacency.has(source)) {
-          adjacency.set(source, [])
-        }
-
-        if (!adjacency.has(target)) {
-          adjacency.set(target, [])
-        }
-
-        adjacency
-          .get(source)
-          ?.push(target)
-
-        adjacency
-          .get(target)
-          ?.push(source)
-      },
-    )
-
-    const queue: string[][] = [[sourceId]]
-
-    const visited = new Set<string>([
-      sourceId,
-    ])
-
-    let result: string[] = []
-
-    while (queue.length) {
-      const path =
-        pathMode === "lowest"
-          ? queue.shift()!
-          : queue.pop()!
-
-      const current =
-        path[path.length - 1]
-
-      if (current === targetId) {
-        result = path
-        break
-      }
-
-      for (const next of
-        adjacency.get(current) ?? []) {
-        if (!visited.has(next)) {
-          visited.add(next)
-          queue.push([...path, next])
-        }
-      }
+      const payload = await response.json() as { path: string[] }
+      setPathIds(payload.path)
+      setPathIndex(0)
+    } catch (error) {
+      setGraphError(error instanceof Error ? error.message : "Unable to find path")
+      setPathIds([])
+      setPathIndex(0)
     }
-
-    setPathIds(result)
-    setPathIndex(0)
   }
 
   function resetGraph() {
@@ -1443,6 +1534,22 @@ color: "#93c5fd",
             Selected
           </Button>
         </div>
+
+        {/* CASE SELECTOR */}
+
+        {caseOptions.length > 0 && (
+          <GraphDropdown
+            label="Selected case"
+            value={caseId}
+            options={caseOptions}
+            onChange={(value) => {
+              setCaseId(value)
+              setGraphLoading(true)
+              setGraphError("")
+              setGraphLoaded(false)
+            }}
+          />
+        )}
 
         {/* ENTITY CATEGORIES */}
 
@@ -1774,6 +1881,14 @@ color: "#93c5fd",
             ref={containerRef}
             className="absolute inset-0 h-full w-full bg-muted/10"
           />
+
+          {(graphLoading || graphError) && (
+            <div className="absolute inset-0 z-[15] flex items-center justify-center bg-background/70 backdrop-blur-sm">
+              <div className="rounded-md border bg-background px-4 py-3 text-xs shadow">
+                {graphLoading ? "Loading graph..." : graphError}
+              </div>
+            </div>
+          )}
 
           {/* SEARCH */}
 
