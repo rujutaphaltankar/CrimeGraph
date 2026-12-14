@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { prisma } from "@/lib/prisma"
-import { assertCaseWriteAccess, getSessionContext } from "@/lib/server/access"
+import {
+  assertCaseAccess,
+  assertCaseWriteAccess,
+  getSessionContext,
+} from "@/lib/server/access"
+import { archivePrivateDocument } from "@/lib/server/storage"
 
 const updateSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
@@ -26,6 +31,47 @@ async function getAuthorizedDocument(id: string) {
 
   const access = await assertCaseWriteAccess(document.caseId, context)
   return { context, document, access }
+}
+
+export async function GET(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const context = await getSessionContext()
+  if (!context) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 })
+  }
+
+  const { id } = await params
+  const document = await prisma.document.findUnique({
+    where: { id },
+  })
+  if (!document) {
+    return NextResponse.json({ error: "Document not found" }, { status: 404 })
+  }
+  if (document.status === "DELETED") {
+    return NextResponse.json({ error: "Document is archived" }, { status: 410 })
+  }
+
+  const access = await assertCaseAccess(document.caseId, context)
+  if (!access.allowed) {
+    return NextResponse.json({ error: "Access denied" }, { status: 403 })
+  }
+  if (!document.storageUrl) {
+    return NextResponse.json({ error: "Document storage URL is unavailable" }, { status: 404 })
+  }
+
+  await prisma.auditEvent.create({
+    data: {
+      action: "DOCUMENT_ACCESSED",
+      targetType: "Document",
+      targetId: id,
+      stationId: context.stationId,
+      userId: context.userId,
+    },
+  })
+
+  return NextResponse.redirect(document.storageUrl)
 }
 
 export async function PATCH(
@@ -92,6 +138,28 @@ export async function DELETE(
   }
   if (!access?.allowed) {
     return NextResponse.json({ error: "Access denied" }, { status: 403 })
+  }
+
+  if (document.status !== "DELETED") {
+    const storedDocument = await prisma.document.findUnique({
+      where: { id },
+      select: { storageUrl: true },
+    })
+    if (storedDocument?.storageUrl) {
+      try {
+        await archivePrivateDocument(storedDocument.storageUrl)
+      } catch (error) {
+        return NextResponse.json(
+          {
+            error:
+              error instanceof Error
+                ? `Remote document archive failed: ${error.message}`
+                : "Remote document archive failed",
+          },
+          { status: 502 }
+        )
+      }
+    }
   }
 
   await prisma.document.update({

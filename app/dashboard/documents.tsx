@@ -9,6 +9,7 @@ import {
   ArrowUpAZIcon,
   DownloadIcon,
   SearchIcon,
+  UploadIcon,
 } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -46,89 +47,19 @@ type DocumentItem = {
   entities: number
   createdAt: string
   fileUrl: string
+  status: "UPLOADED" | "PROCESSING" | "COMPLETED" | "FAILED" | "DELETED"
+  processingError: string | null
 }
-
-const demoDocuments: DocumentItem[] = [
-  {
-    id: "DOC-001",
-    document: "Rohan Verma Investigation Report",
-    type: "PDF",
-    caseId: "CASE-2026-001",
-    entities: 18,
-    createdAt: "2026-01-08",
-    fileUrl: "/documents/rohan-verma-report.pdf",
-  },
-  {
-    id: "DOC-002",
-    document: "Financial Transaction Records",
-    type: "Spreadsheet",
-    caseId: "CASE-2026-002",
-    entities: 31,
-    createdAt: "2026-02-14",
-    fileUrl: "/documents/financial-records.xlsx",
-  },
-  {
-    id: "DOC-003",
-    document: "Witness Statement - Suresh Patil",
-    type: "Word",
-    caseId: "CASE-2026-002",
-    entities: 12,
-    createdAt: "2026-03-02",
-    fileUrl: "/documents/witness-statement.docx",
-  },
-  {
-    id: "DOC-004",
-    document: "Organized Crime Network Report",
-    type: "PDF",
-    caseId: "CASE-2026-004",
-    entities: 49,
-    createdAt: "2026-03-18",
-    fileUrl: "/documents/crime-network-report.pdf",
-  },
-  {
-    id: "DOC-005",
-    document: "Vehicle Registration - MH-12-AB-4589",
-    type: "Image",
-    caseId: "CASE-2026-002",
-    entities: 5,
-    createdAt: "2026-04-07",
-    fileUrl: "/documents/vehicle-registration.jpg",
-  },
-  {
-    id: "DOC-006",
-    document: "Cyber Fraud Investigation Notes",
-    type: "Text",
-    caseId: "CASE-2026-005",
-    entities: 27,
-    createdAt: "2026-05-11",
-    fileUrl: "/documents/cyber-fraud-notes.txt",
-  },
-  {
-    id: "DOC-007",
-    document: "Nexus Logistics Financial Report",
-    type: "Spreadsheet",
-    caseId: "CASE-2026-004",
-    entities: 24,
-    createdAt: "2026-06-23",
-    fileUrl: "/documents/nexus-financial-report.xlsx",
-  },
-  {
-    id: "DOC-008",
-    document: "Interstate Network Evidence",
-    type: "PDF",
-    caseId: "CASE-2026-007",
-    entities: 38,
-    createdAt: "2026-07-16",
-    fileUrl: "/documents/interstate-evidence.pdf",
-  },
-]
-void demoDocuments
 
 export function Documents() {
   const [search, setSearch] = React.useState("")
   const [documents, setDocuments] = React.useState<DocumentItem[]>([])
   const [isLoading, setIsLoading] = React.useState(true)
   const [loadError, setLoadError] = React.useState("")
+  const [uploading, setUploading] = React.useState(false)
+  const [uploadCaseId, setUploadCaseId] = React.useState("")
+  const [uploadTitle, setUploadTitle] = React.useState("")
+  const [selectedFile, setSelectedFile] = React.useState<File | null>(null)
   const [sortOrder, setSortOrder] = React.useState<
     "oldest" | "newest"
   >("newest")
@@ -143,7 +74,7 @@ export function Documents() {
         if (!response.ok) throw new Error("Unable to load documents")
         return response.json()
       })
-      .then((payload: { data: Array<{ id: string; title: string; fileName: string; mimeType: string | null; caseId: string; createdAt: string; storageUrl: string | null }> }) => {
+      .then((payload: { data: Array<{ id: string; title: string; fileName: string; mimeType: string | null; caseId: string; createdAt: string; storageUrl: string | null; status: DocumentItem["status"]; processingError: string | null }> }) => {
         if (!active) return
 
         setDocuments(payload.data.map((item) => ({
@@ -161,7 +92,9 @@ export function Documents() {
           caseId: item.caseId,
           entities: 0,
           createdAt: item.createdAt.slice(0, 10),
-          fileUrl: item.storageUrl ?? `/api/documents/${item.id}`,
+          fileUrl: `/api/documents/${item.id}`,
+          status: item.status,
+          processingError: item.processingError,
         })))
         setLoadError("")
         setIsLoading(false)
@@ -213,6 +146,92 @@ export function Documents() {
     link.remove()
   }
 
+  async function handleUpload() {
+    if (!selectedFile || !uploadCaseId.trim() || !uploadTitle.trim()) {
+      setLoadError("Select a file and provide a case ID and document title.")
+      return
+    }
+
+    setUploading(true)
+    setLoadError("")
+
+    const formData = new FormData()
+    formData.set("file", selectedFile)
+    formData.set("caseId", uploadCaseId.trim())
+    formData.set("title", uploadTitle.trim())
+
+    const response = await fetch("/api/documents/upload", {
+      method: "POST",
+      body: formData,
+    })
+    const payload = await response.json().catch(() => ({ error: "Upload failed" }))
+
+    if (!response.ok) {
+      setLoadError(payload.error ?? "Upload failed")
+      setUploading(false)
+      return
+    }
+
+    const uploaded = payload.data as {
+      id: string
+      title: string
+      mimeType: string | null
+      caseId: string
+      createdAt: string
+      status: DocumentItem["status"]
+      processingError: string | null
+    }
+
+    setDocuments((current) => [{
+      id: uploaded.id,
+      document: uploaded.title,
+      type: uploaded.mimeType?.includes("pdf")
+        ? "PDF"
+        : uploaded.mimeType?.includes("sheet") || uploaded.mimeType?.includes("csv")
+          ? "Spreadsheet"
+          : uploaded.mimeType?.includes("word")
+            ? "Word"
+            : uploaded.mimeType?.startsWith("image/")
+              ? "Image"
+              : "Text",
+      caseId: uploaded.caseId,
+      entities: 0,
+      createdAt: uploaded.createdAt.slice(0, 10),
+      fileUrl: `/api/documents/${uploaded.id}`,
+      status: uploaded.status,
+      processingError: uploaded.processingError,
+    }, ...current])
+    setSelectedFile(null)
+    setUploadTitle("")
+    setUploading(false)
+  }
+
+  async function handleProcess(document: DocumentItem) {
+    setLoadError("")
+    const response = await fetch(`/api/documents/upload/process?id=${document.id}`, {
+      method: "POST",
+    })
+    const payload = await response.json().catch(() => ({ error: "Processing failed" }))
+
+    if (!response.ok) {
+      setLoadError(payload.error ?? "Processing failed")
+    }
+
+    if (payload.data) {
+      setDocuments((current) =>
+        current.map((item) =>
+          item.id === document.id
+            ? {
+                ...item,
+                status: payload.data.status,
+                processingError: payload.data.processingError,
+              }
+            : item
+        )
+      )
+    }
+  }
+
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-6 overflow-hidden p-4 lg:p-6">
       <Card className="min-w-0 overflow-hidden">
@@ -238,6 +257,34 @@ export function Documents() {
             </div>
 
             <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                value={uploadCaseId}
+                onChange={(event) => setUploadCaseId(event.target.value)}
+                placeholder="Case ID"
+                className="w-full sm:w-[150px]"
+              />
+              <Input
+                value={uploadTitle}
+                onChange={(event) => setUploadTitle(event.target.value)}
+                placeholder="Document title"
+                className="w-full sm:w-[180px]"
+              />
+              <Input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.docx,.txt,.xlsx,.csv"
+                onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
+                className="w-full sm:w-[220px]"
+              />
+              <Button
+                type="button"
+                className="gap-2"
+                disabled={uploading}
+                onClick={handleUpload}
+              >
+                <UploadIcon className="size-4" />
+                {uploading ? "Uploading..." : "Upload"}
+              </Button>
+
               {/* Search */}
               <div className="relative w-full sm:w-[280px]">
                 <SearchIcon className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -324,6 +371,10 @@ export function Documents() {
                         <div className="truncate pr-4">
                           {item.document}
                         </div>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {item.status.toLowerCase()}
+                          {item.processingError ? ` — ${item.processingError}` : ""}
+                        </p>
                       </TableCell>
 
                       {/* Type */}
@@ -348,6 +399,17 @@ export function Documents() {
                       {/* Download */}
                       <TableCell className="w-[20%]">
                         <div className="flex justify-end pr-6">
+                          {item.status !== "COMPLETED" && item.status !== "DELETED" ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleProcess(item)}
+                              disabled={item.status === "PROCESSING"}
+                            >
+                              {item.status === "PROCESSING" ? "Processing..." : "Process"}
+                            </Button>
+                          ) : null}
                           <Button
                             type="button"
                             variant="ghost"
