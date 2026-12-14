@@ -6,6 +6,7 @@ import {
   canCreateCase,
   getSessionContext,
 } from "@/lib/server/access"
+import { parsePagination } from "@/lib/server/pagination"
 
 const createCaseSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -17,23 +18,50 @@ const createCaseSchema = z.object({
   assignedToId: z.string().trim().optional(),
 })
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const context = await getSessionContext()
   if (!context) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 })
   }
 
-  const cases = await prisma.case.findMany({
-    where:
-      context.role === "SYSTEM_ADMIN" || !context.stationId
-        ? undefined
-        : { stationId: context.stationId },
+  const pagination = parsePagination(request.nextUrl.searchParams)
+  const search = request.nextUrl.searchParams.get("search")?.trim()
+  const status = request.nextUrl.searchParams.get("status")?.trim()
+  const where =
+    context.role === "SYSTEM_ADMIN" || !context.stationId
+      ? {
+          ...(search ? {
+            OR: [
+              { title: { contains: search, mode: "insensitive" as const } },
+              { firNumber: { contains: search, mode: "insensitive" as const } },
+            ],
+          } : {}),
+          ...(status ? { status } : {}),
+        }
+      : {
+          stationId: context.stationId,
+          ...(search ? {
+            OR: [
+              { title: { contains: search, mode: "insensitive" as const } },
+              { firNumber: { contains: search, mode: "insensitive" as const } },
+            ],
+          } : {}),
+          ...(status ? { status } : {}),
+        }
+
+  const [cases, total] = await Promise.all([
+    prisma.case.findMany({
+    where,
     include: {
       assignedTo: { select: { id: true, name: true, role: true } },
       _count: { select: { entities: true, documents: true } },
     },
     orderBy: { createdAt: "desc" },
-  })
+    skip: pagination.skip,
+    take: pagination.take,
+  }),
+    prisma.case.count({ where }),
+  ])
 
   return NextResponse.json({
     data: cases.map((crimeCase) => ({
@@ -47,6 +75,12 @@ export async function GET() {
       totalDocuments: crimeCase._count.documents,
       createdAt: crimeCase.createdAt,
     })),
+    pagination: {
+      page: pagination.page,
+      pageSize: pagination.pageSize,
+      total,
+      totalPages: Math.ceil(total / pagination.pageSize),
+    },
   })
 }
 

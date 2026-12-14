@@ -108,10 +108,12 @@ const demoCases: CaseItem[] = [
     createdAt: "2026-07-16",
   },
 ]
+void demoCases
 
 export function Cases() {
   const [search, setSearch] = React.useState("")
-  const [cases, setCases] = React.useState<CaseItem[]>(demoCases)
+  const [cases, setCases] = React.useState<CaseItem[]>([])
+  const [isLoading, setIsLoading] = React.useState(true)
   const [loadError, setLoadError] = React.useState("")
   const [sortOrder, setSortOrder] = React.useState<"oldest" | "newest">(
     "newest"
@@ -149,9 +151,13 @@ export function Cases() {
           createdAt: item.createdAt.slice(0, 10),
         })))
         setLoadError("")
+        setIsLoading(false)
       })
       .catch((error: Error) => {
-        if (active) setLoadError(error.message)
+        if (active) {
+          setLoadError(error.message)
+          setIsLoading(false)
+        }
       })
 
     return () => {
@@ -197,7 +203,7 @@ export function Cases() {
               </p>
               {loadError ? (
                 <p className="mt-1 text-xs text-amber-600">
-                  {loadError}. Showing local demo data.
+                  {loadError}
                 </p>
               ) : null}
             </div>
@@ -298,7 +304,7 @@ export function Cases() {
                     >
                       <div className="flex flex-col items-center justify-center gap-1">
                         <p className="text-sm font-medium">
-                          {translations.noCasesFound}
+                          {isLoading ? "Loading cases..." : translations.noCasesFound}
                         </p>
                         <p className="text-xs text-muted-foreground">
                           {translations.tryChangingSearch}

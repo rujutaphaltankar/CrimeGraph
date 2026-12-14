@@ -98,10 +98,12 @@ const demoCaseRequests: CaseRequest[] = [
     requestedAt: "Yesterday",
   },
 ]
+void demoCaseRequests
 
 export function CaseRequests() {
   const [requests, setRequests] =
-    React.useState<CaseRequest[]>(demoCaseRequests)
+    React.useState<CaseRequest[]>([])
+  const [isLoading, setIsLoading] = React.useState(true)
   const [loadError, setLoadError] = React.useState("")
 
   const [showHelp, setShowHelp] = React.useState(false)
@@ -131,9 +133,13 @@ export function CaseRequests() {
             requestedAt: new Date(item.requestedAt).toLocaleString(),
           })))
         setLoadError("")
+        setIsLoading(false)
       })
       .catch((error: Error) => {
-        if (active) setLoadError(error.message)
+        if (active) {
+          setLoadError(error.message)
+          setIsLoading(false)
+        }
       })
 
     return () => {
@@ -170,11 +176,16 @@ export function CaseRequests() {
     <section className="flex flex-col gap-6">
       {loadError ? (
         <p className="mx-4 text-xs text-amber-600 lg:mx-6">
-          {loadError}. Showing local demo data.
+          {loadError}
         </p>
       ) : null}
 
       {/* Request cards */}
+      {isLoading ? (
+        <p className="mx-4 text-sm text-muted-foreground lg:mx-6">
+          Loading case requests...
+        </p>
+      ) : null}
       <div className="grid gap-4 px-4 sm:grid-cols-2 lg:grid-cols-3 lg:px-6">
         {requests.map((request) => (
           <Card

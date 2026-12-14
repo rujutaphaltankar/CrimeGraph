@@ -122,10 +122,12 @@ const demoDocuments: DocumentItem[] = [
     fileUrl: "/documents/interstate-evidence.pdf",
   },
 ]
+void demoDocuments
 
 export function Documents() {
   const [search, setSearch] = React.useState("")
-  const [documents, setDocuments] = React.useState<DocumentItem[]>(demoDocuments)
+  const [documents, setDocuments] = React.useState<DocumentItem[]>([])
+  const [isLoading, setIsLoading] = React.useState(true)
   const [loadError, setLoadError] = React.useState("")
   const [sortOrder, setSortOrder] = React.useState<
     "oldest" | "newest"
@@ -162,9 +164,13 @@ export function Documents() {
           fileUrl: item.storageUrl ?? `/api/documents/${item.id}`,
         })))
         setLoadError("")
+        setIsLoading(false)
       })
       .catch((error: Error) => {
-        if (active) setLoadError(error.message)
+        if (active) {
+          setLoadError(error.message)
+          setIsLoading(false)
+        }
       })
 
     return () => {
@@ -226,7 +232,7 @@ export function Documents() {
               </p>
               {loadError ? (
                 <p className="mt-1 text-xs text-amber-600">
-                  {loadError}. Showing local demo data.
+                  {loadError}
                 </p>
               ) : null}
             </div>
@@ -369,7 +375,9 @@ export function Documents() {
                     >
                       <div className="flex flex-col items-center justify-center gap-1">
                         <p className="text-sm font-medium">
-                          {translations.noDocumentsFound}
+                          {isLoading
+                            ? "Loading documents..."
+                            : translations.noDocumentsFound}
                         </p>
 
                         <p className="text-xs text-muted-foreground">

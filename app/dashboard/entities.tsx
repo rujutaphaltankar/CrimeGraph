@@ -159,10 +159,12 @@ const demoEntities: EntityItem[] = [
     createdAt: "2026-08-19",
   },
 ]
+void demoEntities
 
 export function Entities() {
   const [search, setSearch] = React.useState("")
-  const [entities, setEntities] = React.useState<EntityItem[]>(demoEntities)
+  const [entities, setEntities] = React.useState<EntityItem[]>([])
+  const [isLoading, setIsLoading] = React.useState(true)
   const [loadError, setLoadError] = React.useState("")
   const [sortOrder, setSortOrder] = React.useState<
     "oldest" | "newest"
@@ -183,11 +185,13 @@ export function Entities() {
         if (active) {
           setEntities(payload.data)
           setLoadError("")
+          setIsLoading(false)
         }
       })
       .catch((error: Error) => {
         if (active) {
           setLoadError(error.message)
+          setIsLoading(false)
         }
       })
 
@@ -238,7 +242,7 @@ export function Entities() {
               </p>
               {loadError ? (
                 <p className="mt-1 text-xs text-amber-600">
-                  {loadError}. Showing local demo data.
+                  {loadError}
                 </p>
               ) : null}
             </div>
@@ -348,7 +352,9 @@ export function Entities() {
                     >
                       <div className="flex flex-col items-center justify-center gap-1">
                         <p className="text-sm font-medium">
-                          {translations.noEntitiesFoundDetailed}
+                          {isLoading
+                            ? "Loading entities..."
+                            : translations.noEntitiesFoundDetailed}
                         </p>
 
                         <p className="text-xs text-muted-foreground">

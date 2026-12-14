@@ -4,6 +4,7 @@ import { z } from "zod"
 import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
 import { assertCaseWriteAccess, canManageCase, getSessionContext } from "@/lib/server/access"
+import { parsePagination } from "@/lib/server/pagination"
 
 const entityTypeSchema = z.enum([
   "Person",
@@ -57,23 +58,31 @@ export async function GET(request: NextRequest) {
       ? undefined
       : context.stationId
 
-  const entities = await prisma.entity.findMany({
-    where: {
+  const pagination = parsePagination(request.nextUrl.searchParams)
+  const where = {
       ...(query.data.caseId ? { caseId: query.data.caseId } : {}),
       ...(query.data.type ? { type: query.data.type } : {}),
       ...(query.data.search
         ? {
             OR: [
-              { name: { contains: query.data.search } },
-              { id: { contains: query.data.search } },
+              { name: { contains: query.data.search, mode: "insensitive" as const } },
+              { id: { contains: query.data.search, mode: "insensitive" as const } },
             ],
           }
         : {}),
       ...(stationFilter ? { case: { stationId: stationFilter } } : {}),
-    },
+    }
+
+  const [entities, total] = await Promise.all([
+    prisma.entity.findMany({
+    where,
     include: { case: { select: { id: true, firNumber: true } } },
     orderBy: { createdAt: "desc" },
-  })
+    skip: pagination.skip,
+    take: pagination.take,
+  }),
+    prisma.entity.count({ where }),
+  ])
 
   return NextResponse.json({
     data: entities.map((entity) => ({
@@ -87,6 +96,12 @@ export async function GET(request: NextRequest) {
       createdAt: entity.createdAt,
       updatedAt: entity.updatedAt,
     })),
+    pagination: {
+      page: pagination.page,
+      pageSize: pagination.pageSize,
+      total,
+      totalPages: Math.ceil(total / pagination.pageSize),
+    },
   })
 }
 

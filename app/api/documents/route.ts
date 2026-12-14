@@ -8,6 +8,7 @@ import {
   canManageCase,
   getSessionContext,
 } from "@/lib/server/access"
+import { parsePagination } from "@/lib/server/pagination"
 
 const documentSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -42,17 +43,40 @@ export async function GET(request: NextRequest) {
       ? undefined
       : context.stationId
 
-  const documents = await prisma.document.findMany({
-    where: {
+  const pagination = parsePagination(request.nextUrl.searchParams)
+  const search = request.nextUrl.searchParams.get("search")?.trim()
+  const where = {
       ...(caseId ? { caseId } : {}),
       ...(stationFilter ? { case: { stationId: stationFilter } } : {}),
-      status: { not: "DELETED" },
-    },
+      status: { not: "DELETED" as const },
+      ...(search ? {
+        OR: [
+          { title: { contains: search, mode: "insensitive" as const } },
+          { fileName: { contains: search, mode: "insensitive" as const } },
+        ],
+      } : {}),
+    }
+
+  const [documents, total] = await Promise.all([
+    prisma.document.findMany({
+    where,
     include: { case: { select: { id: true, firNumber: true } } },
     orderBy: { createdAt: "desc" },
-  })
+    skip: pagination.skip,
+    take: pagination.take,
+  }),
+    prisma.document.count({ where }),
+  ])
 
-  return NextResponse.json({ data: documents })
+  return NextResponse.json({
+    data: documents,
+    pagination: {
+      page: pagination.page,
+      pageSize: pagination.pageSize,
+      total,
+      totalPages: Math.ceil(total / pagination.pageSize),
+    },
+  })
 }
 
 export async function POST(request: NextRequest) {

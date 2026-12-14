@@ -6,6 +6,7 @@ import {
   canManageStation,
   getSessionContext,
 } from "@/lib/server/access"
+import { parsePagination } from "@/lib/server/pagination"
 
 const requestSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -14,30 +15,53 @@ const requestSchema = z.object({
   expiresAt: z.string().datetime().optional(),
 })
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const context = await getSessionContext()
   if (!context) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 })
   }
 
-  const requests = await prisma.caseRequest.findMany({
-    where: context.role === "SYSTEM_ADMIN"
+  const pagination = parsePagination(request.nextUrl.searchParams)
+  const status = request.nextUrl.searchParams.get("status")?.trim()
+  const baseWhere = context.role === "SYSTEM_ADMIN"
       ? {}
       : {
           OR: [
             { requesterId: context.userId },
             { case: { stationId: context.stationId ?? "__none__" } },
           ],
-        },
+        }
+  const where = status
+    ? {
+        ...baseWhere,
+        status: status as "PENDING" | "APPROVED" | "REJECTED" | "REVOKED" | "EXPIRED",
+      }
+    : baseWhere
+
+  const [requests, total] = await Promise.all([
+    prisma.caseRequest.findMany({
+    where,
     include: {
       requester: { select: { id: true, name: true, role: true } },
       reviewer: { select: { id: true, name: true } },
       case: { select: { id: true, title: true, firNumber: true } },
     },
     orderBy: { requestedAt: "desc" },
-  })
+    skip: pagination.skip,
+    take: pagination.take,
+  }),
+    prisma.caseRequest.count({ where }),
+  ])
 
-  return NextResponse.json({ data: requests })
+  return NextResponse.json({
+    data: requests,
+    pagination: {
+      page: pagination.page,
+      pageSize: pagination.pageSize,
+      total,
+      totalPages: Math.ceil(total / pagination.pageSize),
+    },
+  })
 }
 
 export async function POST(request: NextRequest) {

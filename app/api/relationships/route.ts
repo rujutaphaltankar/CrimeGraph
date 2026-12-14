@@ -8,6 +8,7 @@ import {
   canManageCase,
   getSessionContext,
 } from "@/lib/server/access"
+import { parsePagination } from "@/lib/server/pagination"
 
 const relationshipSchema = z.object({
   caseId: z.string().min(1),
@@ -50,14 +51,41 @@ export async function GET(request: NextRequest) {
     )
   }
 
-  const relationships = await prisma.relationship.findMany({
-    where: { caseId },
-    include: {
-      sourceEntity: { select: { id: true, name: true, type: true } },
-      targetEntity: { select: { id: true, name: true, type: true } },
-    },
-    orderBy: { createdAt: "desc" },
-  })
+  const pagination = parsePagination(request.nextUrl.searchParams)
+  const type = request.nextUrl.searchParams.get("type")?.trim()
+  const relationshipWhere = {
+    caseId,
+    ...(type ? { type: type as
+      "ASSOCIATED_WITH" | "KNOWS" | "WORKS_FOR" | "OWNS" |
+      "TRANSFERRED_TO" | "COMMUNICATED_WITH" | "TRAVELLED_TO" |
+      "WITNESSED" | "MENTIONED_IN" | "OTHER"
+    } : {}),
+  }
+
+  const wantsPath =
+    Boolean(request.nextUrl.searchParams.get("sourceEntityId")) ||
+    Boolean(request.nextUrl.searchParams.get("targetEntityId"))
+
+  const relationships = wantsPath
+    ? await prisma.relationship.findMany({
+        where: relationshipWhere,
+        include: {
+          sourceEntity: { select: { id: true, name: true, type: true } },
+          targetEntity: { select: { id: true, name: true, type: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 5000,
+      })
+    : await prisma.relationship.findMany({
+        where: relationshipWhere,
+        include: {
+          sourceEntity: { select: { id: true, name: true, type: true } },
+          targetEntity: { select: { id: true, name: true, type: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        skip: pagination.skip,
+        take: pagination.take,
+      })
 
   const sourceEntityId = request.nextUrl.searchParams.get("sourceEntityId")
   const targetEntityId = request.nextUrl.searchParams.get("targetEntityId")
@@ -144,7 +172,16 @@ export async function GET(request: NextRequest) {
     })
   }
 
-  return NextResponse.json({ data: relationships })
+  const total = await prisma.relationship.count({ where: relationshipWhere })
+  return NextResponse.json({
+    data: relationships,
+    pagination: {
+      page: pagination.page,
+      pageSize: pagination.pageSize,
+      total,
+      totalPages: Math.ceil(total / pagination.pageSize),
+    },
+  })
 }
 
 export async function POST(request: NextRequest) {
